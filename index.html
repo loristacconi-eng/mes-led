@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f0e0d">
+<meta name="robots" content="noindex">
+<title>Mes LED</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;--bg:#0f0e0d;--card:#1b1917;--line:#34302b;--ink:#f6f1ea;--dim:#b3aa9e;--ok:#5fe08c;--wait:#ffc34d;--bad:#ff7a6b;--c:#ff3ea5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,Roboto,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:560px;margin:auto;padding:0 16px 48px}
+h1,h2,p{margin:0}h2{font-size:19px;margin-bottom:12px}
+button,input{font:inherit;color:inherit}
+button{min-height:48px;padding:0 18px;border:1px solid var(--line);border-radius:14px;background:#262320;cursor:pointer}
+button:active{transform:scale(.98)}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.main{background:var(--ink);color:#14110f;border-color:var(--ink);font-weight:650}
+section{background:var(--card);border-radius:20px;padding:18px;margin-top:14px}
+.dim{color:var(--dim);font-size:14.5px}
+
+#barre{position:sticky;top:0;z-index:5;background:var(--bg);margin:0 -16px;padding:12px 16px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line)}
+#barre div{flex:1}
+#etat{font-weight:700;font-size:18px;line-height:1.25}
+#detail{font-size:14px;color:var(--dim);line-height:1.35}
+#voyant{width:16px;height:16px;border-radius:50%;background:#6b645c;flex:none}
+[data-etat=on] #voyant{background:var(--ok);box-shadow:0 0 12px var(--ok)}
+[data-etat=busy] #voyant{background:var(--wait);animation:bat 1s infinite alternate}
+[data-etat=err] #voyant{background:var(--bad)}
+[data-etat=err] #etat{color:var(--bad)}
+@keyframes bat{to{opacity:.3}}
+
+#neon{display:block;width:100%;height:auto;margin:6px 0 -6px}
+#neon path{fill:none;stroke-linejoin:round;stroke-linecap:round}
+#neon .halo{stroke-width:22;opacity:.55;filter:url(#flou)}
+#neon .tube{stroke-width:7}
+.eteint #neon .halo{opacity:0}.eteint #neon .tube{stroke:#3b3631}
+
+#reglages[disabled]{opacity:.4}
+fieldset{border:0;padding:0;margin:0}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.duo button{min-height:58px;font-weight:650}
+label{display:flex;justify-content:space-between;margin-top:18px}
+output{color:var(--dim)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:none;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:14px;border-radius:7px;background:var(--piste,#3b3631)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-8px;border-radius:50%;background:#fff;border:3px solid var(--bg);box-shadow:0 0 0 2px #fff}
+#lum{--piste:linear-gradient(90deg,#2b2622,#ffe9c4)}
+#teinte{--piste:linear-gradient(90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
+#pastilles{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+#pastilles button{min-height:0;aspect-ratio:1;padding:0;border-radius:50%;border:2px solid #0006}
+#pastilles button[aria-pressed=true]{outline:3px solid #fff;outline-offset:3px}
+
+#groupes{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -18px 12px;padding:4px 18px}
+#groupes button{flex:none;min-height:44px;font-size:15px;padding:0 14px;border-radius:22px}
+#groupes button[aria-pressed=true]{background:var(--ink);color:#14110f;font-weight:650}
+#cherche{width:100%;height:48px;border:1px solid var(--line);border-radius:14px;background:#100e0d;padding:0 14px;margin-bottom:12px}
+#effets{display:grid;gap:8px}
+.effet{display:grid;grid-template-columns:1fr 48px;gap:8px}
+.jouer{text-align:left;padding:10px 14px;display:grid;gap:7px}
+.jouer i{height:8px;border-radius:4px;background:var(--g)}
+.jouer[aria-pressed=true]{border-color:var(--ink);background:#36312c}
+.coeur{padding:0;font-size:21px;color:var(--dim)}.coeur[aria-pressed=true]{color:#ff6fa8}
+
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:650}
+summary::after{content:"+";margin-left:auto;font-size:24px;font-weight:400}details[open] summary::after{content:"–"}
+#journal{font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#0b0a09;border-radius:12px;padding:12px;max-height:340px;overflow:auto;margin:12px 0}
+.ligne{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+<div id="barre" data-etat="off">
+  <span id="voyant"></span>
+  <div role="status"><p id="etat">Pas connecté</p><p id="detail">Ferme l’appli d’origine, puis connecte.</p></div>
+  <button id="connecter" class="main">Connecter</button>
+</div>
+
+<svg id="neon" viewBox="0 0 360 190" role="img" aria-label="Aperçu du dernier ordre envoyé">
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="360" y2="0" spreadMethod="repeat"></linearGradient>
+    <filter id="flou" x="-20%" y="-30%" width="140%" height="160%"><feGaussianBlur stdDeviation="11"/></filter>
+  </defs>
+  <path class="halo" stroke="url(#g)" d="M40 34H320V92H150V156H40Z"/>
+  <path class="tube" stroke="url(#g)" d="M40 34H320V92H150V156H40Z"/>
+</svg>
+
+<fieldset id="reglages" disabled>
+<section>
+  <div class="duo"><button id="allumer">Allumer</button><button id="eteindre">Éteindre</button></div>
+  <label for="lum">Luminosité <output id="lumv"></output></label>
+  <input type="range" id="lum" min="1" max="100">
+</section>
+
+<section>
+  <h2>Couleur</h2>
+  <div id="pastilles"></div>
+  <label for="teinte">Teinte précise</label>
+  <input type="range" id="teinte" min="0" max="359" value="325">
+</section>
+
+<section>
+  <h2>Effets animés</h2>
+  <label for="vit" style="margin-top:0">Vitesse <output id="vitv"></output></label>
+  <input type="range" id="vit" min="0" max="100">
+  <div id="groupes"></div>
+  <input type="search" id="cherche" placeholder="Chercher : bleu, vague, rideau…" aria-label="Chercher un effet" autocomplete="off">
+  <div id="effets"></div>
+</section>
+</fieldset>
+
+<section>
+  <details id="aide">
+    <summary>Ça ne marche pas ?</summary>
+    <p class="dim">Le boîtier n’accepte qu’une seule connexion : ferme l’appli d’origine et les autres pages LED. Sinon, débranche-le 10 secondes, rebranche, puis reconnecte.</p>
+    <div class="ligne"><button id="reveil" disabled>Réveiller le boîtier</button><button id="copier">Copier le journal</button></div>
+    <pre id="journal" tabindex="0" aria-label="Journal technique"></pre>
+  </details>
+</section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const attendre = ms => new Promise(r => setTimeout(r, ms));
+const memo = {
+  lire(k, d) { try { return JSON.parse(localStorage.getItem('led-' + k)) ?? d } catch { return d } },
+  ecrire(k, v) { try { localStorage.setItem('led-' + k, JSON.stringify(v)) } catch {} },
+};
+
+/* ---------- Journal ---------- */
+const lignes = [];
+function noter(texte) {
+  lignes.push(new Date().toLocaleTimeString('fr-FR') + '  ' + texte);
+  if (lignes.length > 250) lignes.shift();
+  $('journal').textContent = lignes.join('\n');
+  $('journal').scrollTop = 1e6;
+}
+const hexa = o => o.map(b => b.toString(16).padStart(2, '0')).join(' ').toUpperCase();
+
+function afficher(etat, titre, detail) {
+  $('barre').dataset.etat = etat;
+  $('etat').textContent = titre;
+  $('detail').textContent = detail;
+  $('reglages').disabled = $('reveil').disabled = etat !== 'on';
+  $('connecter').textContent = etat === 'on' ? 'Couper' : etat === 'busy' ? 'Annuler' : 'Connecter';
+  $('connecter').classList.toggle('main', etat === 'off' || etat === 'err');
+}
+
+/* ---------- Bluetooth ----------
+   Volontairement minimal : aucune lecture, aucun abonnement aux réponses.
+   Une seule opération à la fois, sinon Android refuse les suivantes. */
+const SERVICE = 0xfff0, ENVOI = 0xfff3, ESSAIS = 4;
+let boitier = null, canal = null, tour = 0;
+
+function limite(promesse, ms) {
+  let t;
+  return Promise.race([promesse, new Promise((_, non) => {
+    t = setTimeout(() => non(new Error('pas de réponse en ' + ms / 1000 + ' s')), ms);
+  })]).finally(() => clearTimeout(t));
+}
+async function etape(nom, action, ms) {
+  const t0 = performance.now();
+  try {
+    const r = await limite(action(), ms);
+    noter(nom + ' : OK en ' + Math.round(performance.now() - t0) + ' ms');
+    return r;
+  } catch (e) {
+    noter(nom + ' : ÉCHEC après ' + Math.round(performance.now() - t0) + ' ms, ' + e.name + ' : ' + e.message);
+    e.etape = nom;
+    throw e;
+  }
+}
+
+async function choisir() {
+  if (!navigator.bluetooth) {
+    noter('Bluetooth absent de ce navigateur : ' + navigator.userAgent);
+    return afficher('err', 'Bluetooth indisponible', 'Ouvre cette page dans l’appli Chrome.');
+  }
+  try {
+    boitier = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: 'MELK' }, { namePrefix: 'ELK' }], optionalServices: [SERVICE],
+    });
+  } catch (e) {
+    noter('Aucun boîtier choisi : ' + e.name + ' : ' + e.message);
+    return e.name === 'NotFoundError'
+      ? afficher('off', 'Pas connecté', 'Aucun boîtier choisi.')
+      : afficher('err', 'Bluetooth refusé', e.message);
+  }
+  noter('Boîtier choisi : ' + boitier.name);
+  boitier.removeEventListener('gattserverdisconnected', coupure);
+  boitier.addEventListener('gattserverdisconnected', coupure);
+  if (await ouvrir()) vider();
+}
+
+async function ouvrir() {
+  const moi = ++tour;
+  let erreur;
+  canal = null;
+  for (let i = 1; i <= ESSAIS; i++) {
+    afficher('busy', 'Connexion…', 'Essai ' + i + ' sur ' + ESSAIS);
+    noter('Essai ' + i + ' sur ' + ESSAIS);
+    try {
+      const lien = await etape('Liaison Bluetooth', () => boitier.gatt.connect(), 15000);
+      await attendre(600);
+      const service = await etape('Service fff0', () => lien.getPrimaryService(SERVICE), 12000);
+      const c = await etape('Canal d’envoi fff3', () => service.getCharacteristic(ENVOI), 8000);
+      if (moi !== tour) return false;
+      noter('Modes d’envoi : sans réponse ' + (c.properties.writeWithoutResponse ? 'oui' : 'non') + ', avec réponse ' + (c.properties.write ? 'oui' : 'non'));
+      canal = c;
+      afficher('on', 'Connecté', boitier.name);
+      return true;
+    } catch (e) {
+      if (moi !== tour) return false;
+      erreur = e;
+      boitier.gatt.disconnect();
+      await attendre(800 * i);
+      if (moi !== tour) return false;
+    }
+  }
+  file.length = 0;
+  afficher('err', 'Connexion impossible', 'Bloqué à : ' + (erreur.etape || 'liaison') + '. Voir « Ça ne marche pas ? » en bas.');
+  $('aide').open = true;
+  return false;
+}
+
+function fermer() {
+  tour++;
+  canal = null;
+  file.length = 0;
+  boitier?.gatt.disconnect();
+  noter('Connexion coupée à ta demande');
+  afficher('off', 'Pas connecté', boitier ? boitier.name : '');
+}
+
+async function coupure() {
+  if (!canal || boitier.gatt.connected) return;
+  canal = null;
+  noter('Le boîtier a coupé la connexion');
+  if (await ouvrir()) vider();
+}
+
+/* File d'attente : un curseur qui bouge ne garde que sa dernière valeur. */
+const file = [];
+let enCours = false;
+function envoyer(nom, octets, cle) {
+  if (!canal) return;
+  const ordre = { nom, octets, cle };
+  const deja = cle ? file.findIndex(o => o.cle === cle && !o.repris) : -1;
+  if (deja >= 0) file.splice(deja, 1);
+  file.push(ordre);
+  vider();
+}
+async function ecrire(octets, essai) {
+  const p = canal.properties, d = Uint8Array.from(octets);
+  const avecReponse = p.write && (essai === 3 || !p.writeWithoutResponse);
+  await limite(avecReponse ? canal.writeValueWithResponse(d) : canal.writeValueWithoutResponse(d), 4000);
+}
+async function vider() {
+  if (enCours) return;
+  enCours = true;
+  while (file.length && canal) {
+    const o = file.shift();
+    let ok = false;
+    for (let essai = 1; essai <= 3 && canal && !ok; essai++) {
+      try { await ecrire(o.octets, essai); ok = true }
+      catch (e) {
+        noter(o.nom + ' : refusé (' + essai + '/3), ' + e.name + ' : ' + e.message);
+        await attendre(250 * essai);
+      }
+    }
+    if (ok) {
+      noter(o.nom + ' : envoyé  ' + hexa(o.octets));
+      $('detail').textContent = 'Envoyé : ' + o.nom;
+    } else if (o.repris) {
+      if (canal) $('detail').textContent = 'Ordre refusé : ' + o.nom;
+      $('aide').open = true;
+    } else {
+      o.repris = true;
+      file.unshift(o);
+      if (!canal) break; // le boîtier a coupé : coupure() reconnecte puis relance
+      noter('Envoi bloqué : je refais la connexion');
+      canal = null;
+      boitier.gatt.disconnect();
+      await attendre(1000);
+      if (!await ouvrir()) break;
+    }
+    await attendre(50);
+  }
+  enCours = false;
+}
+
+/* ---------- Langage du boîtier MELK-OA10 ----------
+   Commandes relevées par github.com/naberezny/controle-led-melk
+   et github.com/malpacos/elk-lights (licence MIT). */
+const ordres = {
+  allumer: [0x7e, 7, 4, 0xff, 0, 1, 2, 1, 0xef],
+  eteindre: [0x7e, 7, 4, 0, 0, 0, 2, 1, 0xef],
+  couleur: h => [0x7e, 7, 5, 3, ...[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), 0x10, 0xef],
+  luminosite: v => [0x7e, 4, 1, borne(v), 1, 0xff, 2, 1, 0xef],
+  vitesse: v => [0x7e, 7, 2, borne(v), 0xff, 0xff, 0xff, 0, 0xef], // au-dessus de 100, le boîtier se fige
+  effet: id => [0x7e, 7, 3, id, 6, 0xff, 0xff, 0, 0xef],
+};
+const borne = v => Math.max(0, Math.min(100, Math.round(v)));
+
+/* ---------- Les 213 effets, dans l'ordre du boîtier ---------- */
+const T = { R: ['rouge', '#ff2020'], V: ['vert', '#20ff40'], B: ['bleu', '#2850ff'], J: ['jaune', '#ffe600'], C: ['cyan', '#00f0ff'], P: ['violet', '#c030ff'], W: ['blanc', '#ffffff'] };
+const SEPT = 'RJVCBPW', dit = s => s === SEPT ? '7 couleurs' : [...s].map(c => T[c][0]).join('-');
+const effets = [];
+const plus = (groupe, nom, teintes) => effets.push({ id: effets.length, groupe, nom: nom[0].toUpperCase() + nom.slice(1), teintes });
+const paires = (groupe, mot, liste, a = '', b = ' inversé') => liste.forEach(s => [a, b].forEach(x => plus(groupe, mot + ' ' + dit(s) + x, s)));
+const TRIO = [SEPT, 'RVB', 'JCP'], UNIES = [...'RVBJCPW'];
+plus('Arc-en-ciel', 'cycle automatique', SEPT);
+plus('Arc-en-ciel', 'arc-en-ciel avant', SEPT);
+plus('Arc-en-ciel', 'arc-en-ciel arrière', SEPT);
+paires('Transitions', 'transition', TRIO);
+[...'RVBCJPW'].forEach(c => ['', ' inversé'].forEach(x => plus('Transitions', '6 couleurs vers ' + T[c][0] + x, SEPT + c)));
+paires('Traînées', 'traînée', [SEPT, ...UNIES]);
+paires('Eau', 'eau', [...TRIO, 'RV', 'VB', 'JB', 'JC', 'CP', 'W']);
+paires('Rideaux', 'rideau', [...TRIO, ...UNIES], ' qui se ferme', ' qui s’ouvre');
+paires('Vagues', 'course', TRIO);
+paires('Vagues', 'vague', TRIO);
+paires('Défilés', 'défilé', [...UNIES, ...TRIO, 'BPCJ', 'BVCJ']);
+const points = l => l.forEach(([p, f]) => ['', ' inversé'].forEach(x => plus('Points', 'point ' + T[p][0] + ' sur ' + T[f][0] + x, f + f + p + f + f)));
+points(['RW', 'VR', 'BV', 'JB', 'CJ', 'PC', 'WP', 'WR']);
+UNIES.forEach(f => ['', ' inversé'].forEach(x => plus('Points', '7 couleurs sur ' + T[f][0] + x, f + SEPT + f)));
+paires('Flux', 'flux', ['WRW', 'WVW', 'WBW', 'WJW', 'WCW', 'WPW', 'RWR', 'VWV', 'BWB', 'JWJ', 'CWC', 'PWP']);
+points(['VB', 'VR', 'RB', 'CJ', 'JP', 'WJ', 'JW']);
+paires('Rideaux', 'brosse', TRIO);
+paires('Rideaux', 'brosse', TRIO, ' qui se ferme', ' qui s’ouvre');
+TRIO.forEach(s => plus('Flashs', 'sauts ' + dit(s), s));
+TRIO.forEach(s => plus('Flashs', 'stroboscope ' + dit(s), s));
+[SEPT, 'RJ', 'RP', 'VC', 'VJ', 'BP'].forEach(s => plus('Dégradés', 'dégradé lent ' + dit(s), s));
+UNIES.forEach(s => plus('Chenillards', 'chenillard ' + dit(s), s));
+plus('Arc-en-ciel', 'énergie 7 couleurs', SEPT);
+
+/* ---------- Aperçu ---------- */
+const calme = matchMedia('(prefers-reduced-motion:reduce)').matches;
+function apercu(couleurs, bouge) {
+  document.body.classList.remove('eteint');
+  const l = [...couleurs, couleurs[0]];
+  $('g').innerHTML = l.map((c, i) => `<stop offset="${i / (l.length - 1)}" stop-color="${c}"/>`).join('')
+    + (bouge && !calme ? '<animateTransform attributeName="gradientTransform" type="translate" from="0" to="360" dur="5s" repeatCount="indefinite"/>' : '');
+}
+const enDegrade = e => [...e.teintes].map(c => T[c][1]);
+
+/* ---------- Commandes ---------- */
+const COULEURS = ['#ff0000', '#ff5a00', '#ffb000', '#ffee00', '#00ff00', '#00ff90', '#00ffff', '#0060ff', '#5a00ff', '#c000ff', '#ff00a0', '#ffffff'];
+const NOMS = ['Rouge', 'Orange', 'Ambre', 'Jaune', 'Vert', 'Menthe', 'Cyan', 'Bleu', 'Indigo', 'Violet', 'Rose', 'Blanc'];
+let choisie = memo.lire('couleur', '#ff00a0'), effetActif = null, groupe = 'Favoris';
+let favoris = memo.lire('favoris', [1, 2, 83, 3, 39, 199]);
+
+function peindre() {
+  document.querySelectorAll('#pastilles button').forEach(b => b.setAttribute('aria-pressed', effetActif === null && b.dataset.c === choisie));
+  document.querySelectorAll('.jouer').forEach(b => b.setAttribute('aria-pressed', +b.dataset.id === effetActif));
+}
+function mettreCouleur(c, nom) {
+  choisie = c; effetActif = null;
+  memo.ecrire('couleur', c);
+  envoyer(nom, ordres.couleur(c), 'motif');
+  apercu([c]); peindre();
+}
+function jouer(id) {
+  const e = effets[id];
+  effetActif = id;
+  envoyer(e.nom, ordres.effet(id), 'motif');
+  envoyer(e.nom + ', vitesse ' + $('vit').value, ordres.vitesse($('vit').value), 'vitesse');
+  apercu(enDegrade(e), true); peindre();
+}
+$('pastilles').innerHTML = COULEURS.map((c, i) => `<button data-c="${c}" style="background:${c}" aria-label="${NOMS[i]}"></button>`).join('');
+$('pastilles').onclick = e => { const c = e.target.dataset.c; if (c) mettreCouleur(c, NOMS[COULEURS.indexOf(c)]) };
+$('teinte').oninput = e => {
+  const h = +e.target.value, f = n => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, '0') };
+  const c = '#' + f(5) + f(3) + f(1);
+  mettreCouleur(c, 'Couleur ' + c);
+};
+$('allumer').onclick = () => { envoyer('Allumer', ordres.allumer, 'marche'); effetActif === null ? apercu([choisie]) : apercu(enDegrade(effets[effetActif]), true) };
+$('eteindre').onclick = () => { envoyer('Éteindre', ordres.eteindre, 'marche'); document.body.classList.add('eteint') };
+for (const [id, nom, cle, defaut] of [['lum', 'Luminosité', 'luminosite', 80], ['vit', 'Vitesse', 'vitesse', 50]]) {
+  const r = $(id), dire = () => $(id + 'v').textContent = r.value + ' %';
+  r.value = memo.lire(cle, defaut); dire();
+  r.oninput = () => { dire(); memo.ecrire(cle, r.value); envoyer(nom + ' ' + r.value, ordres[cle](r.value), cle) };
+}
+
+const sansAccent = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function lister() {
+  const q = sansAccent($('cherche').value.trim());
+  const l = q ? effets.filter(e => q.split(/\s+/).every(m => sansAccent(e.nom + ' ' + e.groupe).includes(m)))
+    : groupe === 'Favoris' ? favoris.map(i => effets[i]).filter(Boolean) : effets.filter(e => e.groupe === groupe);
+  $('effets').innerHTML = l.map(e => `<div class="effet"><button class="jouer" data-id="${e.id}" style="--g:linear-gradient(90deg,${enDegrade(e).concat(enDegrade(e)[0]).join()})">${e.nom}<i></i></button><button class="coeur" data-f="${e.id}" aria-pressed="${favoris.includes(e.id)}" aria-label="Favori : ${e.nom}">♥</button></div>`).join('')
+    || `<p class="dim">${q ? 'Aucun effet ne porte ce nom.' : 'Aucun favori. Touche le cœur d’un effet pour l’ajouter.'}</p>`;
+  document.querySelectorAll('#groupes button').forEach(b => b.setAttribute('aria-pressed', !q && b.textContent === groupe));
+  peindre();
+}
+$('groupes').innerHTML = ['Favoris', ...new Set(effets.map(e => e.groupe))].map(g => `<button>${g}</button>`).join('');
+$('groupes').onclick = e => { if (e.target.tagName === 'BUTTON') { groupe = e.target.textContent; $('cherche').value = ''; lister() } };
+$('cherche').oninput = lister;
+$('effets').onclick = e => {
+  const j = e.target.closest('.jouer'), f = e.target.closest('.coeur');
+  if (j) jouer(+j.dataset.id);
+  if (f) {
+    const id = +f.dataset.f;
+    favoris = favoris.includes(id) ? favoris.filter(x => x !== id) : [...favoris, id];
+    memo.ecrire('favoris', favoris); lister();
+  }
+};
+
+$('connecter').onclick = () => { const e = $('barre').dataset.etat; e === 'on' || e === 'busy' ? fermer() : choisir() };
+$('reveil').onclick = () => { // préparation demandée par certains MELK ; peut éteindre les LED
+  envoyer('Réveil 1/2', [0x7e, 7, 0x83]);
+  setTimeout(() => envoyer('Réveil 2/2', [0x7e, 4, 4]), 1000);
+  setTimeout(() => envoyer('Allumer', ordres.allumer, 'marche'), 2000);
+};
+$('copier').onclick = async () => {
+  try { await navigator.clipboard.writeText(lignes.join('\n')); $('copier').textContent = 'Copié' }
+  catch { $('copier').textContent = 'Copie refusée' }
+  setTimeout(() => $('copier').textContent = 'Copier le journal', 2000);
+};
+
+lister();
+apercu([choisie]);
+noter('Page prête, version 1. ' + (navigator.userAgent.match(/Chrome\/\d+/) || ['Navigateur inconnu'])[0]);
+}
+</script>
+</body>
+</html>
