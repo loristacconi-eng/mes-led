@@ -65,6 +65,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;heigh
 .jouer[aria-pressed=true]{border-color:var(--ink);background:#36312c}
 .coeur{padding:0;font-size:21px;color:var(--dim)}.coeur[aria-pressed=true]{color:#ff6fa8}
 
+ol{margin:10px 0;padding-left:22px}li{margin:8px 0}
 summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:650}
 summary::after{content:"+";margin-left:auto;font-size:24px;font-weight:400}details[open] summary::after{content:"–"}
 #journal{font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#0b0a09;border-radius:12px;padding:12px;max-height:340px;overflow:auto;margin:12px 0}
@@ -116,7 +117,13 @@ summary::after{content:"+";margin-left:auto;font-size:24px;font-weight:400}detai
 <section>
   <details id="aide">
     <summary>Ça ne marche pas ?</summary>
-    <p class="dim">Le boîtier n’accepte qu’une seule connexion : ferme l’appli d’origine et les autres pages LED. Sinon, débranche-le 10 secondes, rebranche, puis reconnecte.</p>
+    <p>Si « Connecté » s’affiche mais que rien ne bouge, fais ces étapes dans l’ordre :</p>
+    <ol>
+      <li><b>Dissocie le boîtier.</b> Paramètres du téléphone, Appareils connectés. Si MELK-OA10 est dans la liste, touche sa roue dentée, puis Oublier ou Dissocier. Ne l’associe plus jamais là : seule cette page doit s’y connecter.</li>
+      <li><b>Arrête l’appli d’origine.</b> Appui long sur son icône, Infos sur l’appli, Forcer l’arrêt. Ferme aussi les autres pages LED.</li>
+      <li><b>Repars à zéro.</b> Coupe le Bluetooth, débranche le boîtier 10 secondes, rebranche-le, puis rallume le Bluetooth.</li>
+      <li>Reviens ici et touche Connecter.</li>
+    </ol>
     <div class="ligne"><button id="reveil" disabled>Réveiller le boîtier</button><button id="copier">Copier le journal</button></div>
     <pre id="journal" tabindex="0" aria-label="Journal technique"></pre>
   </details>
@@ -155,12 +162,13 @@ function afficher(etat, titre, detail) {
    Volontairement minimal : aucune lecture, aucun abonnement aux réponses.
    Une seule opération à la fois, sinon Android refuse les suivantes. */
 const SERVICE = 0xfff0, ENVOI = 0xfff3, ESSAIS = 4;
+const PAUSE = 3500; // Android garde la liaison environ 1 s après une coupure : plus court, on retombe sur la même liaison coincée
 let boitier = null, canal = null, tour = 0;
 
 function limite(promesse, ms) {
   let t;
   return Promise.race([promesse, new Promise((_, non) => {
-    t = setTimeout(() => non(new Error('pas de réponse en ' + ms / 1000 + ' s')), ms);
+    t = setTimeout(() => non(Object.assign(new Error('pas de réponse en ' + ms / 1000 + ' s'), { fige: true })), ms);
   })]).finally(() => clearTimeout(t));
 }
 async function etape(nom, action, ms) {
@@ -218,7 +226,7 @@ async function ouvrir() {
       if (moi !== tour) return false;
       erreur = e;
       boitier.gatt.disconnect();
-      await attendre(800 * i);
+      await attendre(PAUSE);
       if (moi !== tour) return false;
     }
   }
@@ -270,6 +278,7 @@ async function vider() {
       try { await ecrire(o.octets, essai); ok = true }
       catch (e) {
         noter(o.nom + ' : refusé (' + essai + '/3), ' + e.name + ' : ' + e.message);
+        if (e.fige) break; // coincé dans le téléphone : réessayer sur cette liaison ne sert à rien
         await attendre(250 * essai);
       }
     }
@@ -277,16 +286,26 @@ async function vider() {
       noter(o.nom + ' : envoyé  ' + hexa(o.octets));
       $('detail').textContent = 'Envoyé : ' + o.nom;
     } else if (o.repris) {
-      if (canal) $('detail').textContent = 'Ordre refusé : ' + o.nom;
+      noter('Toujours bloqué après une nouvelle connexion : je coupe');
+      tour++;
+      canal = null;
+      file.length = 0;
+      boitier.gatt.disconnect();
+      afficher('err', 'Ordres bloqués', 'Ton téléphone les garde. Suis les 4 étapes en bas.');
       $('aide').open = true;
+      $('aide').scrollIntoView({ behavior: calme ? 'auto' : 'smooth' });
+      break;
     } else {
       o.repris = true;
       file.unshift(o);
       if (!canal) break; // le boîtier a coupé : coupure() reconnecte puis relance
-      noter('Envoi bloqué : je refais la connexion');
+      noter('Envoi bloqué : je coupe ' + PAUSE / 1000 + ' s, puis je refais la connexion');
+      afficher('busy', 'Je refais la connexion…', 'L’ordre « ' + o.nom + ' » est resté bloqué');
+      const moi = ++tour;
       canal = null;
       boitier.gatt.disconnect();
-      await attendre(1000);
+      await attendre(PAUSE);
+      if (moi !== tour) break;
       if (!await ouvrir()) break;
     }
     await attendre(50);
@@ -423,7 +442,7 @@ $('copier').onclick = async () => {
 
 lister();
 apercu([choisie]);
-noter('Page prête, version 1. ' + (navigator.userAgent.match(/Chrome\/\d+/) || ['Navigateur inconnu'])[0]);
+noter('Page prête, version 2. ' + (navigator.userAgent.match(/Chrome\/\d+/) || ['Navigateur inconnu'])[0]);
 }
 </script>
 </body>
