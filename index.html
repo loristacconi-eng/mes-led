@@ -117,7 +117,7 @@ summary::after{content:"+";margin-left:auto;font-size:24px;font-weight:400}detai
 <section>
   <details id="aide">
     <summary>Ça ne marche pas ?</summary>
-    <p>Si « Connecté » s’affiche mais que rien ne bouge, fais ces étapes dans l’ordre :</p>
+    <p>La page se débloque souvent toute seule en 20 secondes. Si elle n’y arrive pas, fais ces étapes dans l’ordre :</p>
     <ol>
       <li><b>Dissocie le boîtier.</b> Paramètres du téléphone, Appareils connectés. Si MELK-OA10 est dans la liste, touche sa roue dentée, puis Oublier ou Dissocier. Ne l’associe plus jamais là : seule cette page doit s’y connecter.</li>
       <li><b>Arrête l’appli d’origine.</b> Appui long sur son icône, Infos sur l’appli, Forcer l’arrêt. Ferme aussi les autres pages LED.</li>
@@ -162,7 +162,10 @@ function afficher(etat, titre, detail) {
    Volontairement minimal : aucune lecture, aucun abonnement aux réponses.
    Une seule opération à la fois, sinon Android refuse les suivantes. */
 const SERVICE = 0xfff0, ENVOI = 0xfff3, ESSAIS = 4;
-const PAUSE = 3500; // Android garde la liaison environ 1 s après une coupure : plus court, on retombe sur la même liaison coincée
+const PAUSE = 3500;
+/* Mesuré le 29/12 sur le Pixel : la première liaison peut rester coincée (aucun ordre ne part).
+   Après 3,5 s de coupure, Android réutilise la même ; après 20 s, il en ouvre une neuve et tout passe. */
+const ATTENTE = 20;
 let boitier = null, canal = null, tour = 0;
 
 function limite(promesse, ms) {
@@ -205,10 +208,23 @@ async function choisir() {
   if (await ouvrir()) vider();
 }
 
-async function ouvrir() {
+async function patienter(moi) {
+  noter('Liaison coincée : je coupe ' + ATTENTE + ' s pour en obtenir une neuve');
+  for (let s = ATTENTE; s > 0 && moi === tour; s--) {
+    afficher('busy', 'Je débloque la liaison…', 'Nouvel essai dans ' + s + ' s, laisse la page ouverte');
+    await attendre(1000);
+  }
+  return moi === tour;
+}
+
+async function ouvrir(coincee) {
   const moi = ++tour;
   let erreur;
   canal = null;
+  if (coincee) {
+    boitier.gatt.disconnect();
+    if (!await patienter(moi)) return false;
+  }
   for (let i = 1; i <= ESSAIS; i++) {
     afficher('busy', 'Connexion…', 'Essai ' + i + ' sur ' + ESSAIS);
     noter('Essai ' + i + ' sur ' + ESSAIS);
@@ -217,8 +233,9 @@ async function ouvrir() {
       await attendre(600);
       const service = await etape('Service fff0', () => lien.getPrimaryService(SERVICE), 12000);
       const c = await etape('Canal d’envoi fff3', () => service.getCharacteristic(ENVOI), 8000);
+      // « Connecté » ne s'affiche que si un vrai ordre est parti : la vitesse déjà choisie, sans effet visible.
+      await etape('Vérification de l’envoi', () => emettre(c, ordres.vitesse(memo.lire('vitesse', 50))), 3000);
       if (moi !== tour) return false;
-      noter('Modes d’envoi : sans réponse ' + (c.properties.writeWithoutResponse ? 'oui' : 'non') + ', avec réponse ' + (c.properties.write ? 'oui' : 'non'));
       canal = c;
       afficher('on', 'Connecté', boitier.name);
       return true;
@@ -226,12 +243,13 @@ async function ouvrir() {
       if (moi !== tour) return false;
       erreur = e;
       boitier.gatt.disconnect();
-      await attendre(PAUSE);
+      if (i === ESSAIS) break;
+      if (e.fige) await patienter(moi); else await attendre(PAUSE);
       if (moi !== tour) return false;
     }
   }
   file.length = 0;
-  afficher('err', 'Connexion impossible', 'Bloqué à : ' + (erreur.etape || 'liaison') + '. Voir « Ça ne marche pas ? » en bas.');
+  afficher('err', erreur.fige ? 'Ordres bloqués' : 'Connexion impossible', 'Bloqué à : ' + (erreur.etape || 'liaison') + '. Suis les étapes en bas.');
   $('aide').open = true;
   return false;
 }
@@ -263,10 +281,9 @@ function envoyer(nom, octets, cle) {
   file.push(ordre);
   vider();
 }
-async function ecrire(octets, essai) {
-  const p = canal.properties, d = Uint8Array.from(octets);
-  const avecReponse = p.write && (essai === 3 || !p.writeWithoutResponse);
-  await limite(avecReponse ? canal.writeValueWithResponse(d) : canal.writeValueWithoutResponse(d), 4000);
+function emettre(c, octets) {
+  const d = Uint8Array.from(octets);
+  return c.properties.writeWithoutResponse ? c.writeValueWithoutResponse(d) : c.writeValueWithResponse(d);
 }
 async function vider() {
   if (enCours) return;
@@ -275,7 +292,7 @@ async function vider() {
     const o = file.shift();
     let ok = false;
     for (let essai = 1; essai <= 3 && canal && !ok; essai++) {
-      try { await ecrire(o.octets, essai); ok = true }
+      try { await limite(emettre(canal, o.octets), 4000); ok = true }
       catch (e) {
         noter(o.nom + ' : refusé (' + essai + '/3), ' + e.name + ' : ' + e.message);
         if (e.fige) break; // coincé dans le téléphone : réessayer sur cette liaison ne sert à rien
@@ -286,27 +303,13 @@ async function vider() {
       noter(o.nom + ' : envoyé  ' + hexa(o.octets));
       $('detail').textContent = 'Envoyé : ' + o.nom;
     } else if (o.repris) {
-      noter('Toujours bloqué après une nouvelle connexion : je coupe');
-      tour++;
-      canal = null;
-      file.length = 0;
-      boitier.gatt.disconnect();
-      afficher('err', 'Ordres bloqués', 'Ton téléphone les garde. Suis les 4 étapes en bas.');
-      $('aide').open = true;
-      $('aide').scrollIntoView({ behavior: calme ? 'auto' : 'smooth' });
-      break;
+      noter(o.nom + ' : abandonné');
+      $('detail').textContent = 'Ordre refusé : ' + o.nom;
     } else {
       o.repris = true;
       file.unshift(o);
       if (!canal) break; // le boîtier a coupé : coupure() reconnecte puis relance
-      noter('Envoi bloqué : je coupe ' + PAUSE / 1000 + ' s, puis je refais la connexion');
-      afficher('busy', 'Je refais la connexion…', 'L’ordre « ' + o.nom + ' » est resté bloqué');
-      const moi = ++tour;
-      canal = null;
-      boitier.gatt.disconnect();
-      await attendre(PAUSE);
-      if (moi !== tour) break;
-      if (!await ouvrir()) break;
+      if (!await ouvrir(true)) break;
     }
     await attendre(50);
   }
@@ -442,7 +445,7 @@ $('copier').onclick = async () => {
 
 lister();
 apercu([choisie]);
-noter('Page prête, version 2. ' + (navigator.userAgent.match(/Chrome\/\d+/) || ['Navigateur inconnu'])[0]);
+noter('Page prête, version 3. ' + (navigator.userAgent.match(/Chrome\/\d+/) || ['Navigateur inconnu'])[0]);
 }
 </script>
 </body>
